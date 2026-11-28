@@ -25,6 +25,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose })
   ]);
   const [input, setInput] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
+  const [provider, setProvider] = useState<'live' | 'fallback'>('fallback');
 
   if (!isOpen) return null;
 
@@ -39,13 +40,46 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose })
     setLoading(true);
 
     try {
-      const result = await routeAndAnswerCopilot(sanitized);
+      let answerText = '';
+      let citationsList: string[] = [];
+
+      try {
+        const rawHousehold =
+          typeof window !== 'undefined' ? window.localStorage.getItem('vayupulse_household') : null;
+        const household = rawHousehold ? JSON.parse(rawHousehold) : null;
+
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: sanitized, zoneId: 'CBD', household }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.answer) {
+            answerText = data.answer;
+            citationsList = data.citations ?? [];
+            setProvider('live');
+          } else {
+            throw new Error('No answer in response');
+          }
+        } else {
+          throw new Error('Chat API non-ok');
+        }
+      } catch {
+        // Fall back to routeAndAnswerCopilot exactly as today
+        const fallbackRes = await routeAndAnswerCopilot(sanitized);
+        answerText = fallbackRes.answer;
+        citationsList = fallbackRes.citations;
+        setProvider('fallback');
+      }
+
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: result.answer,
-          citations: result.citations,
+          content: answerText,
+          citations: citationsList,
         },
       ]);
     } catch {
@@ -71,9 +105,19 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose })
     >
       {/* Header */}
       <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Bot className="w-5 h-5 text-cyan-400" />
+        <div className="flex items-center gap-2 flex-wrap">
+          <Bot className="w-5 h-5 text-cyan-400 shrink-0" />
           <h3 className="font-bold text-sm text-slate-100">{t.copilot.drawerTitle}</h3>
+          <span
+            aria-live="polite"
+            className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+              provider === 'live'
+                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60'
+                : 'bg-amber-950/80 text-amber-300 border-amber-700/60'
+            }`}
+          >
+            {provider === 'live' ? 'Live model' : 'Deterministic fallback'}
+          </span>
         </div>
         <button
           type="button"

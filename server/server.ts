@@ -24,10 +24,14 @@ import { SectorId } from '../src/lib/routing';
 import { estimateSkylineHaze } from './ai/visionHaze';
 import { createTelemetrySource } from './telemetry/factory';
 import { DEFAULT_SIMULATED_WEATHER } from '../src/lib/telemetrySource';
+import { callLlm, safeJsonParse } from './ai/providers';
+import { executeAgentTool } from './ai/tools';
+import { PROTOCOL_CORPUS } from './rag/knowledgeBase';
 
 dotenv.config();
 
 export const app = express();
+app.set('trust proxy', 1);
 export const telemetrySource = createTelemetrySource();
 
 // 1. Strict Helmet Security Headers & CSP
@@ -39,7 +43,13 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
-        connectSrc: ["'self'", 'http://localhost:5173', 'http://localhost:3001'],
+        connectSrc: [
+          "'self'",
+          'http://localhost:5173',
+          'http://localhost:3001',
+          'https://air-quality-api.open-meteo.com',
+          'https://api.bigdatacloud.net',
+        ],
         fontSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -311,7 +321,66 @@ app.get('/api/ai/telemetry', async (_req: Request, res: Response, next: NextFunc
   }
 });
 
-// 10. Optional Production Static Serving (SERVE_STATIC=true)
+// 10. /api/ai/chat endpoint (Phase 3 / Live Copilot Model Integration)
+app.post(
+  '/api/ai/chat',
+  ipRateLimiter(30, 60000),
+  express.json({ limit: '15kb' }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { query, zoneId, household } = req.body as {
+        query?: string;
+        zoneId?: string;
+        household?: unknown;
+      };
+      if (!query || typeof query !== 'string') {
+        res.status(400).json({ error: 'Bad Request', message: 'Missing required field: query' });
+        return;
+      }
+
+      const grounding = await executeAgentTool('search_health_protocols', { query }).catch(() => null);
+      const telemetry = await executeAgentTool('get_zone_telemetry', { zoneId: zoneId ?? 'CBD' }).catch(() => null);
+
+      const system = `You are the VayuPulse Clean-Air Copilot. Answer in the user's language, 120 words max.
+Cite only these ids inline: ${PROTOCOL_CORPUS.map((c) => c.id).join(', ')}.
+Never compute numbers; quote them from GROUNDING. If symptoms are acute, open with an emergency notice.
+Return ONLY JSON: {"answer":string,"citations":string[]}`;
+
+      const result = await callLlm(
+        system,
+        JSON.stringify({
+          query,
+          household: household ?? null,
+          GROUNDING: { grounding, telemetry },
+        }),
+        'fast'
+      );
+
+      if (!result) {
+        res.status(503).json({ provider: 'deterministic-fallback' });
+        return;
+      }
+
+      const parsed = safeJsonParse(result.text) as { answer?: string; citations?: string[] } | null;
+      if (!parsed?.answer) {
+        res.status(503).json({ provider: 'deterministic-fallback' });
+        return;
+      }
+
+      const allowed = new Set(PROTOCOL_CORPUS.map((c) => c.id));
+      res.json({
+        answer: parsed.answer,
+        citations: (parsed.citations ?? []).filter((c) => allowed.has(c)),
+        provider: result.provider,
+        model: result.model,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// 11. Optional Production Static Serving (SERVE_STATIC=true)
 const distPath = path.resolve(process.cwd(), 'dist');
 if (process.env.SERVE_STATIC === 'true' || (process.env.NODE_ENV === 'production' && fs.existsSync(distPath))) {
   app.use(express.static(distPath));
