@@ -99,6 +99,14 @@ const AppShellContent: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
+      {/* Skip to Content Accessible Link */}
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:p-3 focus:bg-cyan-500 focus:text-slate-950 font-bold"
+      >
+        Skip to content
+      </a>
+
       {/* Persistent Simulated/Live Data Banner */}
       <SimulatedBanner
         isSimulated={telemetryStatus.isSimulated}
@@ -190,7 +198,7 @@ const AppShellContent: React.FC = () => {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main id="main" className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div
           id={`tabpanel-${activeTab}`}
           role="tabpanel"
@@ -206,13 +214,13 @@ const AppShellContent: React.FC = () => {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-6 text-center text-xs text-slate-500 font-mono">
+      <footer className="border-t border-slate-900 bg-slate-950 py-6 text-center text-xs text-slate-400 font-mono">
         <div className="max-w-7xl mx-auto px-4 space-y-1">
           <p>{t.footer.mission}</p>
-          <p className="text-[11px] text-slate-600">
+          <p className="text-xs text-slate-400">
             {t.footer.standards}
           </p>
-          <p className="text-[10px] text-slate-600">
+          <p className="text-xs text-slate-400">
             {t.footer.attribution}
           </p>
         </div>
