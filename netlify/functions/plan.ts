@@ -1,4 +1,4 @@
-import { defaultOrchestrator } from '../../server/ai/orchestrator';
+import { defaultOrchestrator, generateHeuristicPlan } from '../../server/ai/orchestrator';
 import type { PlanRequest } from '../../server/ai/orchestrator';
 import { CORS, json, readBody } from './_lib';
 
@@ -12,10 +12,17 @@ export default async (req: Request) => {
   }
 
   try {
-    const plan = await defaultOrchestrator.planRoutine(body);
+    const planPromise = defaultOrchestrator.planRoutine(body);
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('PLAN_TIMEOUT')), 7500)
+    );
+    const plan = await Promise.race([planPromise, timeoutPromise]);
     return json(plan);
   } catch {
-    return json({ error: 'Internal Server Error' }, 500);
+    const fallback = generateHeuristicPlan(body, [], 'FALLBACK_HEURISTIC', 1, [
+      { role: 'system', action: 'timeout_fallback', content: 'Execution bounded by serverless budget.' },
+    ]);
+    return json(fallback);
   }
 };
 

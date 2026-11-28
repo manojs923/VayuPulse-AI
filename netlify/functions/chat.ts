@@ -19,7 +19,7 @@ Never compute numbers; quote them from GROUNDING. If symptoms are acute, open wi
 If household details are provided (such as homeSizeM2 or primary room size), explicitly mention and incorporate their specific room size / dwelling area in your advice.
 Return ONLY JSON: {"answer":string,"citations":string[]}`;
 
-  const result = await callLlm(
+  const chatPromise = callLlm(
     system,
     JSON.stringify({
       query: body.query,
@@ -28,6 +28,8 @@ Return ONLY JSON: {"answer":string,"citations":string[]}`;
     }),
     'fast'
   );
+  const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000));
+  const result = await Promise.race([chatPromise, timeoutPromise]);
   if (!result) return json({ provider: 'deterministic-fallback' }, 503);
 
   const parsed = safeJsonParse(result.text) as { answer?: string; citations?: string[] } | null;

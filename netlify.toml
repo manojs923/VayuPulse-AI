@@ -6,12 +6,21 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# MUST stay above the SPA catch-all or /api/* gets swallowed by index.html
+# Explicit function rewrites (avoids broken :splat rewrites)
 [[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/:splat"
+  from = "/api/ai/plan"
+  to = "/.netlify/functions/plan"
   status = 200
-  force = true
+
+[[redirects]]
+  from = "/api/ai/chat"
+  to = "/.netlify/functions/chat"
+  status = 200
+
+[[redirects]]
+  from = "/api/ai/telemetry"
+  to = "/.netlify/functions/telemetry"
+  status = 200
 
 [[redirects]]
   from = "/*"

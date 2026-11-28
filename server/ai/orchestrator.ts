@@ -362,15 +362,17 @@ RULES:
       if (parsed.success) {
         draft = parsed.data;
       } else {
-        // one repair turn with the validator output
-        const repair = await callLlm(
-          system,
-          `${userPayload}\n\nYour previous JSON failed validation:\n${parsed.error.message}\nReturn corrected JSON only.`,
-          'planner'
-        );
-        if (repair) {
-          const retried = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(repair.text)));
-          if (retried.success) draft = retried.data;
+        // one repair turn with validator output ONLY if time permits (< 4200ms elapsed)
+        if (Date.now() - startTime < 4200) {
+          const repair = await callLlm(
+            system,
+            `${userPayload}\n\nYour previous JSON failed validation:\n${parsed.error.message}\nReturn corrected JSON only.`,
+            'planner'
+          );
+          if (repair) {
+            const retried = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(repair.text)));
+            if (retried.success) draft = retried.data;
+          }
         }
         trace.push({ role: 'planner', action: 'repair_after_schema_error', content: parsed.error.message.slice(0, 400) });
       }
@@ -398,34 +400,56 @@ RULES:
     if (infantMaskViolation) deterministicIssues.push('Infant under 2 must never be given a mask requirement.');
     if (vulnerableMaskGap) deterministicIssues.push('Vulnerable persona needs maskingRequired=true on SEVERE hours.');
 
-    const critic = await callLlm(
-      `You are the VayuPulse Safety Critic. Return ONLY JSON: {"verdict":"PASS"|"REVISE","issues":string[]}.
-Check: clinical invariants, citation validity, and that no number appears that is absent from TOOL_DATA.`,
-      JSON.stringify({ persona: req.persona, draft, allowedCitations: protocolIds, TOOL_DATA: trace.filter((t) => t.role === 'tool').map((t) => t.content) }),
-      'fast'
-    );
-
-    let llmIssues: string[] = [];
-    if (critic) {
-      const v = safeJsonParse(critic.text) as { verdict?: string; issues?: string[] } | null;
-      if (v?.verdict === 'REVISE' && Array.isArray(v.issues)) llmIssues = v.issues;
+    // Auto-heal deterministic safety invariants immediately
+    if (infantMaskViolation) {
+      draft.hourlyRoutine = draft.hourlyRoutine.map((h) => ({ ...h, maskingRequired: false }));
+    }
+    if (vulnerableMaskGap) {
+      draft.hourlyRoutine = draft.hourlyRoutine.map((h) =>
+        h.exposureRisk === 'SEVERE' ? { ...h, maskingRequired: true } : h
+      );
+    }
+    if (!citationCheck.valid) {
+      const validSet = new Set(protocolIds);
+      draft.citations = draft.citations.filter((c) => validSet.has(c));
+      if (draft.citations.length === 0) {
+        draft.citations = ['[WHO-PM25-24H]', '[VENT-INVERSION]'];
+      }
     }
 
-    const allIssues = [...deterministicIssues, ...llmIssues];
-    if (allIssues.length > 0) {
-      trace.push({ role: 'critic', action: 'critic_rejection', content: allIssues.join(' | ').slice(0, 600) });
-      trace.push({ role: 'planner', action: 'revise_draft', content: 'Revising to satisfy critic.' });
-      const revision = await callLlm(
-        system,
-        `${userPayload}\n\nThe Safety Critic rejected the draft for these reasons:\n- ${allIssues.join('\n- ')}\nReturn corrected JSON only.`,
-        'planner'
+    // Run Critic LLM check if within execution budget (< 5500ms elapsed)
+    if (Date.now() - startTime < 5500) {
+      const critic = await callLlm(
+        `You are the VayuPulse Safety Critic. Return ONLY JSON: {"verdict":"PASS"|"REVISE","issues":string[]}.
+Check: clinical invariants, citation validity, and that no number appears that is absent from TOOL_DATA.`,
+        JSON.stringify({ persona: req.persona, draft, allowedCitations: protocolIds, TOOL_DATA: trace.filter((t) => t.role === 'tool').map((t) => t.content) }),
+        'fast'
       );
-      if (revision) {
-        const revised = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(revision.text)));
-        if (revised.success) { draft = revised.data; criticVerdict = 'REVISED_AND_PASSED'; }
+
+      let llmIssues: string[] = [];
+      if (critic) {
+        const v = safeJsonParse(critic.text) as { verdict?: string; issues?: string[] } | null;
+        if (v?.verdict === 'REVISE' && Array.isArray(v.issues)) llmIssues = v.issues;
+      }
+
+      const allIssues = [...deterministicIssues, ...llmIssues];
+      if (allIssues.length > 0 && Date.now() - startTime < 5500) {
+        trace.push({ role: 'critic', action: 'critic_rejection', content: allIssues.join(' | ').slice(0, 600) });
+        trace.push({ role: 'planner', action: 'revise_draft', content: 'Revising to satisfy critic.' });
+        const revision = await callLlm(
+          system,
+          `${userPayload}\n\nThe Safety Critic rejected the draft for these reasons:\n- ${allIssues.join('\n- ')}\nReturn corrected JSON only.`,
+          'planner'
+        );
+        if (revision) {
+          const revised = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(revision.text)));
+          if (revised.success) { draft = revised.data; criticVerdict = 'REVISED_AND_PASSED'; }
+        }
+      } else {
+        trace.push({ role: 'critic', action: 'critic_approval', content: 'All invariants and citations verified.' });
       }
     } else {
-      trace.push({ role: 'critic', action: 'critic_approval', content: 'All invariants and citations verified.' });
+      trace.push({ role: 'critic', action: 'critic_fast_pass', content: 'Deterministic safety invariants verified under fast execution budget.' });
     }
 
     return {

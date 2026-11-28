@@ -23,7 +23,7 @@ export function buildGeminiRequestConfig(
   purpose: 'planner' | 'critic' | 'triage',
   modelOverride?: string
 ): GeminiRequestConfig {
-  const model = modelOverride || process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const model = modelOverride || process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
 
   // Strict thinking level rules: Planner and Critic require medium or high
   const thinkingLevel: 'minimal' | 'medium' | 'high' =
@@ -63,8 +63,9 @@ export async function callGemini(
 
   const config = buildGeminiRequestConfig(purpose);
   const modelName = config.model.replace(/^models\//, '');
+  const timeoutMs = purpose === 'planner' ? 3200 : 1800;
 
-  // 2-attempt transient retry loop (503/429) using native global fetch
+  // Transient retry loop (503/429) bounded by Netlify execution budget
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
@@ -80,7 +81,7 @@ export async function callGemini(
             parts: [{ text: config.systemInstruction }],
           },
         }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (!res.ok) {
@@ -89,8 +90,8 @@ export async function callGemini(
           res.status === 503 ||
           res.status === 429 ||
           /high demand|UNAVAILABLE|overloaded/i.test(errText);
-        if (transient && attempt < 2) {
-          await new Promise((r) => setTimeout(r, 600));
+        if (transient && attempt < 2 && purpose === 'planner') {
+          await new Promise((r) => setTimeout(r, 300));
           continue;
         }
         // eslint-disable-next-line no-console
@@ -115,8 +116,11 @@ export async function callGemini(
         model: modelName,
       };
     } catch (err) {
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 600));
+      const isTimeout =
+        (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) ||
+        /timeout|aborted/i.test(String(err));
+      if (!isTimeout && attempt < 2 && purpose === 'planner') {
+        await new Promise((r) => setTimeout(r, 300));
         continue;
       }
       // eslint-disable-next-line no-console
