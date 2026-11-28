@@ -2,8 +2,11 @@ import React, { useState } from 'react';
 import { PERSONA_OPTIONS } from '../../types';
 import { UserPersona, AgentPlanResponse } from '../../types/orchestrator';
 import { generateClientHeuristicPlan } from '../../lib/clientHeuristic';
-import { SectorId } from '../../lib/routing';
+import { SectorId, URBAN_SECTORS } from '../../lib/routing';
 import { MedicalNotice } from '../common/MedicalNotice';
+import { HouseholdProfileCard } from '../household/HouseholdProfileCard';
+import { ImpactLedger } from '../household/ImpactLedger';
+import { loadHouseholdProfile, HouseholdProfile } from '../../lib/household';
 import { useI18n } from '../../lib/i18n/I18nContext';
 import {
   ShieldAlert,
@@ -34,6 +37,7 @@ export const RoutineOptimizerTab: React.FC = () => {
   const { t } = useI18n();
   const [selectedPersona, setSelectedPersona] = useState<UserPersona>('ASTHMATIC_CHILD');
   const [selectedZone, setSelectedZone] = useState<SectorId>('RES');
+  const [household, setHousehold] = useState<HouseholdProfile>(loadHouseholdProfile);
   const [loading, setLoading] = useState<boolean>(false);
   const [planResult, setPlanResult] = useState<AgentPlanResponse | null>(null);
 
@@ -49,6 +53,7 @@ export const RoutineOptimizerTab: React.FC = () => {
           zoneId: selectedZone,
           destinationZoneId: 'CBD',
           transitMode: 'METRO',
+          household,
         }),
       });
 
@@ -60,6 +65,7 @@ export const RoutineOptimizerTab: React.FC = () => {
         const fallback = generateClientHeuristicPlan({
           persona: selectedPersona,
           zoneId: selectedZone,
+          household,
         });
         setPlanResult(fallback);
       }
@@ -68,6 +74,7 @@ export const RoutineOptimizerTab: React.FC = () => {
       const fallback = generateClientHeuristicPlan({
         persona: selectedPersona,
         zoneId: selectedZone,
+        household,
       });
       setPlanResult(fallback);
     } finally {
@@ -90,6 +97,12 @@ export const RoutineOptimizerTab: React.FC = () => {
             {t.routineTab.subtitle}
           </p>
         </div>
+
+        {/* Collapsible Household & Dwelling Profile */}
+        <HouseholdProfileCard
+          profile={household}
+          onChange={setHousehold}
+        />
 
         {/* Persona Options Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -161,7 +174,7 @@ export const RoutineOptimizerTab: React.FC = () => {
 
       {/* Plan Results Area */}
       {planResult && (
-        <div className="space-y-6">
+        <div className="space-y-6" aria-live="polite">
           {/* Top Banner: Risk Summary & Confidence */}
           <div className="p-5 rounded-2xl atmospheric-card border-cyan-800/40 space-y-3">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -269,6 +282,12 @@ export const RoutineOptimizerTab: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Deterministic Health & Energy Impact Ledger */}
+          <ImpactLedger
+            outdoorPm25={URBAN_SECTORS[selectedZone]?.defaultPM25 ?? 65}
+            householdProfile={household}
+          />
 
           {/* Grounded Protocol Citations */}
           <div className="p-5 rounded-2xl atmospheric-card space-y-3">

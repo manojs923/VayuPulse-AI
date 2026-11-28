@@ -4,6 +4,7 @@
  */
 
 import { SectorId, TransitMode } from '../lib/routing';
+import { HouseholdProfile } from '../lib/household';
 
 export type UserPersona =
   | 'ASTHMATIC_CHILD'
@@ -19,6 +20,7 @@ export interface PlanRequest {
   destinationZoneId?: SectorId;
   transitMode?: TransitMode;
   roomDimensions?: { lengthM: number; widthM: number; heightM: number };
+  household?: HouseholdProfile;
   userNotes?: string;
 }
 
