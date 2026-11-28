@@ -10,8 +10,10 @@ import {
 } from '../../lib/mlForecast';
 import { runRollingOriginBacktest } from '../../lib/mlEval';
 import { fuseSensorStream } from '../../lib/sensorFusion';
-import { URBAN_SECTORS, SectorId } from '../../lib/routing';
+import { URBAN_SECTORS, SectorId, SectorNode } from '../../lib/routing';
 import { MedicalNotice } from '../common/MedicalNotice';
+import { LocationBar } from '../telemetry/LocationBar';
+import { deriveLiveSectors, LiveAqiReading } from '../../lib/liveAqi';
 import { useI18n } from '../../lib/i18n/I18nContext';
 import {
   CloudFog,
@@ -31,6 +33,17 @@ export const TelemetryForecastTab: React.FC = () => {
   const [upperTempDelta, setUpperTempDelta] = useState<number>(3.5);
   const [trafficSlider, setTrafficSlider] = useState<number>(0.85);
 
+  // Live Location Telemetry
+  const [liveReading, setLiveReading] = useState<LiveAqiReading | null>(null);
+
+  // Dynamic 5-sector derivation from live reading or baseline
+  const activeSectors: Record<SectorId, SectorNode> = useMemo(() => {
+    if (liveReading) {
+      return deriveLiveSectors(liveReading.locality, liveReading.pm25);
+    }
+    return URBAN_SECTORS;
+  }, [liveReading]);
+
   // Simulation mode
   const [activeScenario, setActiveScenario] = useState<'NORMAL' | 'NOCTURNAL_SPIKE' | 'SOLAR_BREAKUP' | 'SENSOR_STREAM'>('NORMAL');
 
@@ -39,7 +52,7 @@ export const TelemetryForecastTab: React.FC = () => {
     let groundTemp = 8.0;
     let upperTemp = groundTemp + upperTempDelta;
     let wind = windSlider;
-    let basePM25 = URBAN_SECTORS[selectedSector].defaultPM25;
+    let basePM25 = activeSectors[selectedSector].defaultPM25;
 
     if (activeScenario === 'NOCTURNAL_SPIKE') {
       groundTemp = 3.0;
@@ -68,7 +81,7 @@ export const TelemetryForecastTab: React.FC = () => {
 
     return {
       sectorId: selectedSector,
-      name: URBAN_SECTORS[selectedSector].name,
+      name: activeSectors[selectedSector].name,
       pm25: Math.round(basePM25 * 10) / 10,
       aqi: aqiRes.aqi,
       category: aqiRes.category,
@@ -81,7 +94,7 @@ export const TelemetryForecastTab: React.FC = () => {
       inversion: inversionRes,
       history7h,
     };
-  }, [selectedSector, windSlider, upperTempDelta, activeScenario]);
+  }, [selectedSector, windSlider, upperTempDelta, activeScenario, activeSectors]);
 
   // ML Forecast
   const mlForecast = useMemo(() => {
@@ -158,6 +171,12 @@ export const TelemetryForecastTab: React.FC = () => {
     <div className="space-y-6">
       <MedicalNotice />
 
+      {/* Real Location Sensor Seed */}
+      <LocationBar
+        currentReading={liveReading}
+        onReadingChange={setLiveReading}
+      />
+
       {/* Scenario Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl atmospheric-card">
         <div className="flex items-center gap-2">
@@ -230,7 +249,7 @@ export const TelemetryForecastTab: React.FC = () => {
                 </p>
               </div>
               <span className="text-[11px] font-mono text-cyan-300 bg-cyan-950/60 px-2.5 py-1 rounded-md border border-cyan-800/40">
-                5 Active Sectors
+                {liveReading ? liveReading.sourceLabel : '5 Active Sectors'}
               </span>
             </div>
 
@@ -249,10 +268,10 @@ export const TelemetryForecastTab: React.FC = () => {
                 <tbody>
                   {(['CBD', 'IND', 'RES', 'PRK', 'TRN'] as SectorId[]).map((sec) => (
                     <tr key={sec}>
-                      <td>{URBAN_SECTORS[sec].name}</td>
-                      <td>{URBAN_SECTORS[sec].defaultPM25}</td>
-                      <td>{calculatePM25SubIndex(URBAN_SECTORS[sec].defaultPM25).aqi}</td>
-                      <td>{calculatePM25SubIndex(URBAN_SECTORS[sec].defaultPM25).category}</td>
+                      <td>{activeSectors[sec].name}</td>
+                      <td>{activeSectors[sec].defaultPM25}</td>
+                      <td>{calculatePM25SubIndex(activeSectors[sec].defaultPM25).aqi}</td>
+                      <td>{calculatePM25SubIndex(activeSectors[sec].defaultPM25).category}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -268,7 +287,7 @@ export const TelemetryForecastTab: React.FC = () => {
                 aria-label="Urban Sector AQI Visual Map"
               >
                 {/* Sector Shapes */}
-                {/* 1. RES (Greenwood Residential) */}
+                {/* 1. RES (Residential) */}
                 <g
                   onClick={() => setSelectedSector('RES')}
                   className="cursor-pointer transition-opacity hover:opacity-90"
@@ -280,11 +299,11 @@ export const TelemetryForecastTab: React.FC = () => {
                     stroke={selectedSector === 'RES' ? '#34d399' : '#10b981'}
                     strokeWidth={selectedSector === 'RES' ? '3' : '1.5'}
                   />
-                  <text x="70" y="90" fill="#f1f5f9" fontSize="12" fontWeight="600">Greenwood (RES)</text>
-                  <text x="70" y="110" fill="#a7f3d0" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(URBAN_SECTORS.RES.defaultPM25).aqi}</text>
+                  <text x="70" y="90" fill="#f1f5f9" fontSize="12" fontWeight="600">{activeSectors.RES.name}</text>
+                  <text x="70" y="110" fill="#a7f3d0" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(activeSectors.RES.defaultPM25).aqi}</text>
                 </g>
 
-                {/* 2. PRK (Riverside Eco-Park) */}
+                {/* 2. PRK (Park) */}
                 <g
                   onClick={() => setSelectedSector('PRK')}
                   className="cursor-pointer transition-opacity hover:opacity-90"
@@ -296,11 +315,11 @@ export const TelemetryForecastTab: React.FC = () => {
                     stroke={selectedSector === 'PRK' ? '#38bdf8' : '#06b6d4'}
                     strokeWidth={selectedSector === 'PRK' ? '3' : '1.5'}
                   />
-                  <text x="65" y="205" fill="#f1f5f9" fontSize="12" fontWeight="600">Riverside (PRK)</text>
-                  <text x="65" y="225" fill="#a5f3fc" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(URBAN_SECTORS.PRK.defaultPM25).aqi}</text>
+                  <text x="65" y="205" fill="#f1f5f9" fontSize="12" fontWeight="600">{activeSectors.PRK.name}</text>
+                  <text x="65" y="225" fill="#a5f3fc" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(activeSectors.PRK.defaultPM25).aqi}</text>
                 </g>
 
-                {/* 3. CBD (Central Business District) */}
+                {/* 3. CBD (Centre / CBD) */}
                 <g
                   onClick={() => setSelectedSector('CBD')}
                   className="cursor-pointer transition-opacity hover:opacity-90"
@@ -312,11 +331,11 @@ export const TelemetryForecastTab: React.FC = () => {
                     stroke={selectedSector === 'CBD' ? '#fbbf24' : '#f59e0b'}
                     strokeWidth={selectedSector === 'CBD' ? '3' : '1.5'}
                   />
-                  <text x="225" y="100" fill="#f1f5f9" fontSize="12" fontWeight="600">Downtown (CBD)</text>
-                  <text x="225" y="120" fill="#fde68a" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(URBAN_SECTORS.CBD.defaultPM25).aqi}</text>
+                  <text x="225" y="100" fill="#f1f5f9" fontSize="12" fontWeight="600">{activeSectors.CBD.name}</text>
+                  <text x="225" y="120" fill="#fde68a" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(activeSectors.CBD.defaultPM25).aqi}</text>
                 </g>
 
-                {/* 4. TRN (Grand Transit Interchange) */}
+                {/* 4. TRN (Transit) */}
                 <g
                   onClick={() => setSelectedSector('TRN')}
                   className="cursor-pointer transition-opacity hover:opacity-90"
@@ -328,11 +347,11 @@ export const TelemetryForecastTab: React.FC = () => {
                     stroke={selectedSector === 'TRN' ? '#fb923c' : '#f97316'}
                     strokeWidth={selectedSector === 'TRN' ? '3' : '1.5'}
                   />
-                  <text x="235" y="215" fill="#f1f5f9" fontSize="12" fontWeight="600">Transit Hub (TRN)</text>
-                  <text x="235" y="235" fill="#fed7aa" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(URBAN_SECTORS.TRN.defaultPM25).aqi}</text>
+                  <text x="235" y="215" fill="#f1f5f9" fontSize="12" fontWeight="600">{activeSectors.TRN.name}</text>
+                  <text x="235" y="235" fill="#fed7aa" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(activeSectors.TRN.defaultPM25).aqi}</text>
                 </g>
 
-                {/* 5. IND (North Industrial Belt) */}
+                {/* 5. IND (Industrial) */}
                 <g
                   onClick={() => setSelectedSector('IND')}
                   className="cursor-pointer transition-opacity hover:opacity-90"
@@ -344,8 +363,8 @@ export const TelemetryForecastTab: React.FC = () => {
                     stroke={selectedSector === 'IND' ? '#f87171' : '#ef4444'}
                     strokeWidth={selectedSector === 'IND' ? '3' : '1.5'}
                   />
-                  <text x="380" y="145" fill="#f1f5f9" fontSize="12" fontWeight="600">Industrial (IND)</text>
-                  <text x="380" y="165" fill="#fca5a5" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(URBAN_SECTORS.IND.defaultPM25).aqi}</text>
+                  <text x="380" y="145" fill="#f1f5f9" fontSize="12" fontWeight="600">{activeSectors.IND.name}</text>
+                  <text x="380" y="165" fill="#fca5a5" fontSize="11" fontFamily="monospace">AQI ~{calculatePM25SubIndex(activeSectors.IND.defaultPM25).aqi}</text>
                 </g>
               </svg>
             </div>
@@ -364,7 +383,7 @@ export const TelemetryForecastTab: React.FC = () => {
                     : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
                 }`}
               >
-                {URBAN_SECTORS[id].name}
+                {activeSectors[id].name}
               </button>
             ))}
           </div>
