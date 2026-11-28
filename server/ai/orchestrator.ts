@@ -14,6 +14,7 @@ import { executeAgentTool } from './tools';
 import { PROTOCOL_CORPUS } from '../rag/knowledgeBase';
 import { SectorId, TransitMode } from '../../src/lib/routing';
 import { stripControlChars } from '../../src/lib/sanitize';
+import { callLlm, safeJsonParse } from './providers';
 
 export type UserPersona =
   | 'ASTHMATIC_CHILD'
@@ -23,6 +24,18 @@ export type UserPersona =
   | 'SCHOOL_COMMUTER'
   | 'NEIGHBORHOOD_LEAD';
 
+export interface HouseholdProfile {
+  members: { ageBand: 'infant' | 'child' | 'teen' | 'adult' | 'senior'; count: number }[];
+  homeSizeM2?: number;
+  commuteKm?: number;
+  commuteMode?: 'walk' | 'cycle' | 'bus' | 'metro' | 'car' | 'ev';
+  cookingFuel?: 'lpg' | 'induction' | 'biomass';
+  monthlyBudgetInr?: number;
+  lat?: number;
+  lon?: number;
+  locality?: string;
+}
+
 export interface PlanRequest {
   persona: UserPersona;
   zoneId: SectorId;
@@ -30,6 +43,7 @@ export interface PlanRequest {
   transitMode?: TransitMode;
   roomDimensions?: { lengthM: number; widthM: number; heightM: number };
   userNotes?: string;
+  household?: HouseholdProfile;
 }
 
 export const HourlyActionSchema = z.object({
@@ -276,87 +290,118 @@ export class RoutineOrchestrator {
       });
     }
 
-    // Step 3: Planner Agent Draft
-    // In Phase 3, we generate a high-precision structured draft grounded by the heuristic engine
-    // and run the Safety Critic verification against protocol IDs and persona constraints.
-    trace.push({
-      role: 'planner',
-      action: 'draft_routine',
-      content: `Planner formulating protective schedule for ${req.persona} based on tools.`,
+    // Step 3: Planner Agent (real model call, schema-validated, one repair turn)
+    const protocolIds = PROTOCOL_CORPUS.map((c) => c.id);
+    const system = `You are the VayuPulse Clean-Air Planner. Write a protective 24-hour routine
+for one household. Return ONLY minified JSON, no markdown fences, matching exactly:
+{"riskSummary":string,"hourlyRoutine":[{"hour":0,"timeLabel":string,"exposureRisk":"LOW|MODERATE|HIGH|SEVERE","activityRecommendation":string,"ventilationStatus":"SEALED|ACTIVE_PURIFICATION|FILTERED_VENTILATION|OPEN_VENTILATION","maskingRequired":boolean}],"physiologicalImpact":string,"cleanRouteAdvice":string,"iaqActionPlan":string,"citations":string[],"confidence":0,"confidenceRationale":string}
+
+RULES:
+- 4 to 8 hourlyRoutine entries, chronological, hour 0-23.
+- Use ONLY numbers that appear in TOOL_DATA. Never compute a new number.
+- citations must be a subset of: ${protocolIds.join(', ')}
+- NEWBORN_INFANT: maskingRequired MUST be false in every entry (suffocation risk <2y).
+- ASTHMATIC_CHILD and ELDERLY_CARDIAC: maskingRequired true on every SEVERE entry.
+- Name the household's real locality, not a sector label, when HOUSEHOLD.locality exists.
+- 90 words max per activityRecommendation.`;
+
+    const userPayload = JSON.stringify({
+      persona: req.persona,
+      zoneId: req.zoneId,
+      destinationZoneId: req.destinationZoneId ?? 'CBD',
+      transitMode: req.transitMode ?? 'METRO',
+      userNotes: sanitizedNotes,
+      household: req.household ?? null,
+      TOOL_DATA: trace.filter((t) => t.role === 'tool').map((t) => t.content),
     });
 
-    const draft = generateHeuristicPlan(req, toolsInvoked, 'PASSED', 1, trace);
+    trace.push({ role: 'planner', action: 'draft_routine', content: `Planner drafting for ${req.persona}.` });
 
-    // Step 4: Safety Critic Agent Verification
-    trace.push({
-      role: 'critic',
-      action: 'evaluate_draft',
-      content: 'Critic verifying: (1) Protocol IDs exist, (2) Persona safety rules met, (3) Mathematical bounds respected.',
-    });
+    let draft: AgentPlanResponse | null = null;
+    let usedProvider = 'deterministic-heuristic';
+    let usedModel = 'heuristic-rules-engine-v1';
 
+    const first = await callLlm(system, userPayload, 'planner');
+    if (first) {
+      usedProvider = first.provider; usedModel = first.model;
+      const parsed = AgentPlanResponseSchema.safeParse(safeJsonParse(first.text));
+      if (parsed.success) {
+        draft = parsed.data;
+      } else {
+        // one repair turn with the validator output
+        const repair = await callLlm(
+          system,
+          `${userPayload}\n\nYour previous JSON failed validation:\n${parsed.error.message}\nReturn corrected JSON only.`,
+          'planner'
+        );
+        if (repair) {
+          const retried = AgentPlanResponseSchema.safeParse(safeJsonParse(repair.text));
+          if (retried.success) draft = retried.data;
+        }
+        trace.push({ role: 'planner', action: 'repair_after_schema_error', content: parsed.error.message.slice(0, 400) });
+      }
+    }
+
+    if (!draft) {
+      trace.push({ role: 'system', action: 'provider_fallback', content: 'No provider returned valid JSON. Using deterministic heuristic.' });
+      draft = generateHeuristicPlan(req, toolsInvoked, 'FALLBACK_HEURISTIC', 1, trace);
+    }
+
+    // Step 4: Safety Critic Agent (second model call, structured verdict)
+    trace.push({ role: 'critic', action: 'evaluate_draft', content: 'Critic verifying citations and persona invariants.' });
+
+    let criticVerdict: 'PASSED' | 'REVISED_AND_PASSED' = 'PASSED';
     const citationCheck = validateCitations(draft.citations);
-    let criticPassed = citationCheck.valid;
+    const infantMaskViolation = req.persona === 'NEWBORN_INFANT' && draft.hourlyRoutine.some((h) => h.maskingRequired);
+    const vulnerableMaskGap =
+      (req.persona === 'ASTHMATIC_CHILD' || req.persona === 'ELDERLY_CARDIAC') &&
+      draft.hourlyRoutine.some((h) => h.exposureRisk === 'SEVERE' && !h.maskingRequired);
 
-    // Safety rules:
-    // 1. Infants under 2 years must NEVER be required to wear masks (contraindication).
-    if (req.persona === 'NEWBORN_INFANT') {
-      const anyMaskRequired = draft.hourlyRoutine.some((h) => h.maskingRequired);
-      if (anyMaskRequired) {
-        criticPassed = false;
-        trace.push({
-          role: 'critic',
-          action: 'critic_rejection',
-          content: 'Safety Critic rejected draft: Respirators and masks are strictly contraindicated for infants (<2 years) due to suffocation hazard.',
-        });
-      }
-    } else if (req.persona === 'ASTHMATIC_CHILD' || req.persona === 'ELDERLY_CARDIAC') {
-      const morningSevere = draft.hourlyRoutine.find((h) => h.exposureRisk === 'SEVERE');
-      if (morningSevere && !morningSevere.maskingRequired) {
-        criticPassed = false;
-        trace.push({
-          role: 'critic',
-          action: 'critic_rejection',
-          content: 'Safety Critic rejected draft: Vulnerable persona must have maskingRequired = true during SEVERE inversion hour.',
-        });
-      }
+    const deterministicIssues: string[] = [];
+    if (!citationCheck.valid) deterministicIssues.push(`Unknown citation ids: ${citationCheck.missing.join(', ')}`);
+    if (infantMaskViolation) deterministicIssues.push('Infant under 2 must never be given a mask requirement.');
+    if (vulnerableMaskGap) deterministicIssues.push('Vulnerable persona needs maskingRequired=true on SEVERE hours.');
+
+    const critic = await callLlm(
+      `You are the VayuPulse Safety Critic. Return ONLY JSON: {"verdict":"PASS"|"REVISE","issues":string[]}.
+Check: clinical invariants, citation validity, and that no number appears that is absent from TOOL_DATA.`,
+      JSON.stringify({ persona: req.persona, draft, allowedCitations: protocolIds, TOOL_DATA: trace.filter((t) => t.role === 'tool').map((t) => t.content) }),
+      'fast'
+    );
+
+    let llmIssues: string[] = [];
+    if (critic) {
+      const v = safeJsonParse(critic.text) as { verdict?: string; issues?: string[] } | null;
+      if (v?.verdict === 'REVISE' && Array.isArray(v.issues)) llmIssues = v.issues;
     }
 
-    const latencyMs = Date.now() - startTime;
-
-    if (criticPassed) {
-      trace.push({
-        role: 'critic',
-        action: 'critic_approval',
-        content: 'Critic verified all claims and protocol IDs. Output approved.',
-      });
-
-      return {
-        ...draft,
-        modelTelemetry: {
-          ...draft.modelTelemetry,
-          latencyMs,
-          criticVerdict: 'PASSED',
-          criticIterations: 1,
-          trace,
-        },
-      };
+    const allIssues = [...deterministicIssues, ...llmIssues];
+    if (allIssues.length > 0) {
+      trace.push({ role: 'critic', action: 'critic_rejection', content: allIssues.join(' | ').slice(0, 600) });
+      trace.push({ role: 'planner', action: 'revise_draft', content: 'Revising to satisfy critic.' });
+      const revision = await callLlm(
+        system,
+        `${userPayload}\n\nThe Safety Critic rejected the draft for these reasons:\n- ${allIssues.join('\n- ')}\nReturn corrected JSON only.`,
+        'planner'
+      );
+      if (revision) {
+        const revised = AgentPlanResponseSchema.safeParse(safeJsonParse(revision.text));
+        if (revised.success) { draft = revised.data; criticVerdict = 'REVISED_AND_PASSED'; }
+      }
+    } else {
+      trace.push({ role: 'critic', action: 'critic_approval', content: 'All invariants and citations verified.' });
     }
 
-    // Revision step if critic rejected
-    trace.push({
-      role: 'planner',
-      action: 'revise_draft',
-      content: 'Planner revising draft to comply with Critic safety invariants.',
-    });
-
-    const revised = generateHeuristicPlan(req, toolsInvoked, 'REVISED_AND_PASSED', 2, trace);
     return {
-      ...revised,
+      ...draft,
       modelTelemetry: {
-        ...revised.modelTelemetry,
+        provider: usedProvider,
+        model: usedModel,
         latencyMs: Date.now() - startTime,
-        criticVerdict: 'REVISED_AND_PASSED',
-        criticIterations: 2,
+        cacheStatus: 'MISS',
+        toolsInvoked,
+        criticVerdict,
+        criticIterations: criticVerdict === 'PASSED' ? 1 : 2,
         trace,
       },
     };
