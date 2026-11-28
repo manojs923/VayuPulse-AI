@@ -13,7 +13,7 @@ async function handlePlan(body: PlanRequest | null): Promise<{ status: number; d
   try {
     const planPromise = defaultOrchestrator.planRoutine(body);
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('PLAN_TIMEOUT')), 7500)
+      setTimeout(() => reject(new Error('PLAN_TIMEOUT')), 9000)
     );
     const plan = await Promise.race([planPromise, timeoutPromise]);
     return { status: 200, data: plan };

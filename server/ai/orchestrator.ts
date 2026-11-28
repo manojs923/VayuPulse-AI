@@ -294,33 +294,29 @@ export class RoutineOrchestrator {
       content: `Sanitized request for persona ${req.persona} in sector ${req.zoneId}. Notes length: ${sanitizedNotes.length}.`,
     });
 
-    // Step 2: Execute deterministic tools for factual grounding
-    try {
-      const telemetryTool = (await executeAgentTool('get_zone_telemetry', {
-        zoneId: req.zoneId,
-      })) as Record<string, unknown>;
-      toolsInvoked.push('get_zone_telemetry');
-      trace.push({
-        role: 'tool',
-        action: 'get_zone_telemetry',
-        content: JSON.stringify(telemetryTool),
-      });
+    // Step 2: Execute deterministic tools for factual grounding — parallel with 2 s hard cap.
+    // The OpenMeteo CAMS fetch can take 2-5 s on cold start; running sequentially would blow
+    // the serverless budget before the LLM call even starts.
+    const toolTimeout = <T>(p: Promise<T>): Promise<T | null> =>
+      Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
 
-      const protocolTool = (await executeAgentTool('search_health_protocols', {
-        query: `${req.persona} air quality precautions`,
-      })) as Record<string, unknown>;
+    const [telemetryResult, protocolResult] = await Promise.allSettled([
+      toolTimeout(executeAgentTool('get_zone_telemetry', { zoneId: req.zoneId })),
+      toolTimeout(executeAgentTool('search_health_protocols', { query: `${req.persona} air quality precautions` })),
+    ]);
+
+    if (telemetryResult.status === 'fulfilled' && telemetryResult.value !== null) {
+      toolsInvoked.push('get_zone_telemetry');
+      trace.push({ role: 'tool', action: 'get_zone_telemetry', content: JSON.stringify(telemetryResult.value) });
+    } else {
+      trace.push({ role: 'tool', action: 'tool_error', content: 'get_zone_telemetry timed out or failed; proceeding without live telemetry.' });
+    }
+
+    if (protocolResult.status === 'fulfilled' && protocolResult.value !== null) {
       toolsInvoked.push('search_health_protocols');
-      trace.push({
-        role: 'tool',
-        action: 'search_health_protocols',
-        content: JSON.stringify(protocolTool),
-      });
-    } catch (toolErr) {
-      trace.push({
-        role: 'tool',
-        action: 'tool_error',
-        content: toolErr instanceof Error ? toolErr.message : 'Unknown tool error',
-      });
+      trace.push({ role: 'tool', action: 'search_health_protocols', content: JSON.stringify(protocolResult.value) });
+    } else {
+      trace.push({ role: 'tool', action: 'tool_error', content: 'search_health_protocols timed out or failed; proceeding without grounding.' });
     }
 
     // Step 3: Planner Agent (real model call, schema-validated, one repair turn)
