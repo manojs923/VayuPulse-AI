@@ -1,7 +1,11 @@
 import { callOpenAi } from './openAiAdapter';
-import { callGemini } from './geminiAdapter';
+import { callGemini, lastGeminiError } from './geminiAdapter';
 
 export interface LlmResult { text: string; provider: string; model: string }
+
+export function getLastLlmDiagnostic(): string {
+  return lastGeminiError || 'No provider error recorded';
+}
 
 /** Tries the configured primary provider, then the other, then returns null.
  *  Total budget: 6000ms. If the first provider consumes > 4000ms (and fails),

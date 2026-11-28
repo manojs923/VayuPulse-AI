@@ -9,6 +9,12 @@
 
 # Explicit function rewrites – force=true prevents the SPA catch-all absorbing /api/* requests.
 [[redirects]]
+  from = "/api/ping"
+  to = "/.netlify/functions/ping"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/ai/plan"
   to = "/.netlify/functions/plan"
   status = 200

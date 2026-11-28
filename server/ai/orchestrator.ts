@@ -14,7 +14,7 @@ import { executeAgentTool } from './tools';
 import { PROTOCOL_CORPUS } from '../rag/knowledgeBase';
 import { SectorId, TransitMode } from '../../src/lib/routing';
 import { stripControlChars } from '../../src/lib/sanitize';
-import { callLlm, safeJsonParse } from './providers';
+import { callLlm, safeJsonParse, getLastLlmDiagnostic } from './providers';
 
 export type UserPersona =
   | 'ASTHMATIC_CHILD'
@@ -375,7 +375,13 @@ RULES:
     }
 
     if (!draft) {
-      trace.push({ role: 'system', action: 'provider_fallback', content: 'No provider returned valid JSON. Using deterministic heuristic.' });
+      const diag = getLastLlmDiagnostic();
+      const keyLen = process.env.GEMINI_API_KEY?.trim().length ?? 0;
+      trace.push({
+        role: 'system',
+        action: 'provider_fallback',
+        content: `LLM did not produce valid draft. Diagnostic: [${diag}]. Key present: ${keyLen > 0} (len: ${keyLen}). Using deterministic heuristic.`,
+      });
       trace.push({ role: 'critic', action: 'critic_heuristic_pass', content: 'Heuristic safety invariants verified on fallback.' });
       const fb = generateHeuristicPlan(req, toolsInvoked, 'FALLBACK_HEURISTIC', 1, trace);
       return { ...fb, modelTelemetry: { ...fb.modelTelemetry, latencyMs: Date.now() - startTime, trace } };

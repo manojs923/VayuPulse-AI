@@ -48,6 +48,8 @@ export interface GeminiGenerationResult {
   tokensUsed?: number;
 }
 
+export let lastGeminiError = '';
+
 /**
  * Calls Gemini with fallback protection. In test or key-less environments,
  * falls through gracefully.
@@ -56,8 +58,10 @@ export async function callGemini(
   prompt: string,
   purpose: 'planner' | 'critic' | 'triage' = 'planner'
 ): Promise<GeminiGenerationResult | null> {
+  lastGeminiError = '';
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
+    lastGeminiError = 'GEMINI_API_KEY is missing from process.env';
     return null; // Graceful offline/test degradation
   }
 
@@ -86,6 +90,7 @@ export async function callGemini(
 
       if (!res.ok) {
         const errText = await res.text();
+        lastGeminiError = `HTTP ${res.status}: ${errText.slice(0, 150)}`;
         const transient =
           res.status === 503 ||
           res.status === 429 ||
@@ -108,7 +113,10 @@ export async function callGemini(
       };
 
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) return null;
+      if (!text) {
+        lastGeminiError = 'Empty response parts from Gemini candidates';
+        return null;
+      }
 
       return {
         text,
@@ -116,6 +124,7 @@ export async function callGemini(
         model: modelName,
       };
     } catch (err) {
+      lastGeminiError = `Fetch error: ${err instanceof Error ? err.message : String(err)}`;
       const isTimeout =
         (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) ||
         /timeout|aborted/i.test(String(err));
