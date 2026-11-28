@@ -67,7 +67,7 @@ export async function callGemini(
 
   const config = buildGeminiRequestConfig(purpose);
   const modelName = config.model.replace(/^models\//, '');
-  const timeoutMs = purpose === 'planner' ? 3200 : 1800;
+  const timeoutMs = purpose === 'planner' ? 6000 : 2500;
 
   // Transient retry loop (503/429) bounded by Netlify execution budget
   for (let attempt = 1; attempt <= 2; attempt++) {

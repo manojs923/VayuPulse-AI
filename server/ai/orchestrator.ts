@@ -359,8 +359,8 @@ RULES:
       if (parsed.success) {
         draft = parsed.data;
       } else {
-        // one repair turn with validator output ONLY if time permits (< 4200ms elapsed)
-        if (Date.now() - startTime < 4200) {
+        // one repair turn with validator output ONLY if time permits (< 6500ms elapsed)
+        if (Date.now() - startTime < 6500) {
           const repair = await callLlm(
             system,
             `${userPayload}\n\nYour previous JSON failed validation:\n${parsed.error.message}\nReturn corrected JSON only.`,
@@ -420,8 +420,8 @@ RULES:
       }
     }
 
-    // Run Critic LLM check if within execution budget (< 5500ms elapsed)
-    if (Date.now() - startTime < 5500) {
+    // Run Critic LLM check if within execution budget (< 7500ms elapsed)
+    if (Date.now() - startTime < 7500) {
       const critic = await callLlm(
         `You are the VayuPulse Safety Critic. Return ONLY JSON: {"verdict":"PASS"|"REVISE","issues":string[]}.
 Check: clinical invariants, citation validity, and that no number appears that is absent from TOOL_DATA.`,
@@ -436,7 +436,7 @@ Check: clinical invariants, citation validity, and that no number appears that i
       }
 
       const allIssues = [...deterministicIssues, ...llmIssues];
-      if (allIssues.length > 0 && Date.now() - startTime < 5500) {
+      if (allIssues.length > 0 && Date.now() - startTime < 7500) {
         trace.push({ role: 'critic', action: 'critic_rejection', content: allIssues.join(' | ').slice(0, 600) });
         trace.push({ role: 'planner', action: 'revise_draft', content: 'Revising to satisfy critic.' });
         const revision = await callLlm(

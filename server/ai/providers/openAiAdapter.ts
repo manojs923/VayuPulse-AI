@@ -22,8 +22,8 @@ export async function callOpenAi(
 
   const model =
     modelRole === 'planner'
-      ? process.env.OPENAI_MODEL_PLANNER || 'gpt-6.1-sol'
-      : process.env.OPENAI_MODEL_FAST || 'gpt-6-luna';
+      ? process.env.OPENAI_MODEL_PLANNER || 'gpt-4o-mini'
+      : process.env.OPENAI_MODEL_FAST || 'gpt-4o-mini';
 
   try {
     const { default: OpenAI } = await import('openai');
