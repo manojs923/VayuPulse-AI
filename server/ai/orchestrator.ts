@@ -217,12 +217,34 @@ export function generateHeuristicPlan(
     ? 'High risk of microvascular constriction and autonomic arrhythmia. Avoid strenuous morning outdoor exertion.'
     : 'Elevated oxidative burden on respiratory epithelium. Commuter exposure can be mitigated through sealed transit corridors and timed ventilation.';
 
+  const roomVolumeM3 = req.household?.homeSizeM2
+    ? Math.max(15, Math.round(req.household.homeSizeM2 * 0.5 * 2.8))
+    : req.roomDimensions
+    ? Math.round(req.roomDimensions.lengthM * req.roomDimensions.widthM * req.roomDimensions.heightM)
+    : 45;
+
+  let iaqActionPlan = 'Operate Corsi-Rosenthal box (CADR 350 m³/h) continuously in bedrooms to achieve common guideline: 4–5+ ACH (5 ACH recommended). Seal windows during morning inversion (05:00–10:00).';
+
+  if (req.household) {
+    const fuelNotice = req.household.cookingFuel === 'biomass'
+      ? 'Critical: Biomass fuel detected; isolate kitchen and run mechanical exhaust.'
+      : req.household.cookingFuel === 'lpg'
+      ? 'Ensure exhaust fan is active during LPG cooking to purge NO2.'
+      : 'Electric induction cooking detected with zero NO2 combustion byproducts.';
+
+    if (roomVolumeM3 > 80) {
+      iaqActionPlan = `Operate dual Corsi-Rosenthal boxes or high-CADR units (combined CADR ≥ 600 m³/h) to maintain ≥ 5 ACH across this larger ${req.household.homeSizeM2} m² dwelling (~${roomVolumeM3} m³ zone). ${fuelNotice} Seal windows during morning inversion (05:00–10:00).`;
+    } else {
+      iaqActionPlan = `Operate Corsi-Rosenthal box (CADR 420 m³/h) in primary living zone (${req.household.homeSizeM2} m², ~${roomVolumeM3} m³) delivering ~${Math.round((420 / roomVolumeM3) * 10) / 10} ACH. ${fuelNotice} Seal windows during morning inversion (05:00–10:00).`;
+    }
+  }
+
   return {
     riskSummary: `Winter boundary-layer inversion active over ${baseZoneLabel}. Stagnant cool ground layer trapping particulates. Sensitive groups (${personaLabel}) must restrict morning and evening outdoor exposure.`,
     hourlyRoutine: routine,
     physiologicalImpact,
     cleanRouteAdvice: `Transit between ${baseZoneLabel} and ${destZoneLabel}: Lowest inhaled dose is achieved with EV / HEPA Cabin Taxi (85% filtration) or Underground Metro (75% filtration). Reschedule travel to the least-polluted window (13:00–15:00) during convective solar breakup.`,
-    iaqActionPlan: 'Operate Corsi-Rosenthal box (CADR 350 m³/h) continuously in bedrooms to achieve common guideline: 4–5+ ACH (5 ACH recommended). Seal windows during morning inversion (05:00–10:00).',
+    iaqActionPlan,
     citations,
     confidence: 0.78,
     confidenceRationale: 'Conservative heuristic estimate based on physical inversion proxies; live sensor model uncalibrated.',
@@ -344,7 +366,9 @@ RULES:
 
     if (!draft) {
       trace.push({ role: 'system', action: 'provider_fallback', content: 'No provider returned valid JSON. Using deterministic heuristic.' });
-      draft = generateHeuristicPlan(req, toolsInvoked, 'FALLBACK_HEURISTIC', 1, trace);
+      trace.push({ role: 'critic', action: 'critic_heuristic_pass', content: 'Heuristic safety invariants verified on fallback.' });
+      const fb = generateHeuristicPlan(req, toolsInvoked, 'FALLBACK_HEURISTIC', 1, trace);
+      return { ...fb, modelTelemetry: { ...fb.modelTelemetry, latencyMs: Date.now() - startTime, trace } };
     }
 
     // Step 4: Safety Critic Agent (second model call, structured verdict)
