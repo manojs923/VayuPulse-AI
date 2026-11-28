@@ -23,7 +23,7 @@ export function buildGeminiRequestConfig(
   purpose: 'planner' | 'critic' | 'triage',
   modelOverride?: string
 ): GeminiRequestConfig {
-  const model = modelOverride || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const model = modelOverride || process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
   // Strict thinking level rules: Planner and Critic require medium or high
   const thinkingLevel: 'minimal' | 'medium' | 'high' =
@@ -56,43 +56,76 @@ export async function callGemini(
   prompt: string,
   purpose: 'planner' | 'critic' | 'triage' = 'planner'
 ): Promise<GeminiGenerationResult | null> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return null; // Graceful offline/test degradation
   }
 
   const config = buildGeminiRequestConfig(purpose);
+  const modelName = config.model.replace(/^models\//, '');
 
-  try {
-    // Dynamic import to avoid crash if SDK not initialized
-    const { GoogleGenAI } = await import('@google/genai');
-    const ai = new GoogleGenAI({ apiKey });
-    
-    // Construct request according to Gemini 3.5 specifications with 8.5s network timeout guard
-    // DO NOT pass temperature, top_p, or top_k
-    const callPromise = ai.models.generateContent({
-      model: config.model,
-      contents: prompt,
-      config: {
-        systemInstruction: config.systemInstruction,
-      },
-    });
+  // 2-attempt transient retry loop (503/429) using native global fetch
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+          },
+          systemInstruction: {
+            parts: [{ text: config.systemInstruction }],
+          },
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
 
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini API connection timeout (8500ms)')), 8500)
-    );
+      if (!res.ok) {
+        const errText = await res.text();
+        const transient =
+          res.status === 503 ||
+          res.status === 429 ||
+          /high demand|UNAVAILABLE|overloaded/i.test(errText);
+        if (transient && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        // eslint-disable-next-line no-console
+        console.warn(`[Gemini Adapter] HTTP ${res.status}: ${errText.slice(0, 200)}`);
+        return null;
+      }
 
-    const response = await Promise.race([callPromise, timeoutPromise]);
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{ text?: string }>;
+          };
+        }>;
+      };
 
-    return {
-      text: response.text || '',
-      provider: 'gemini',
-      model: config.model,
-    };
-  } catch (err) {
-    // Log safe error and fall through
-    // eslint-disable-next-line no-console
-    console.warn(`[Gemini Adapter] Provider failed or model not found: ${err instanceof Error ? err.message : String(err)}. Falling through.`);
-    return null;
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) return null;
+
+      return {
+        text,
+        provider: 'gemini',
+        model: modelName,
+      };
+    } catch (err) {
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[Gemini Adapter] Connection error: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return null;
+    }
   }
+
+  return null;
 }

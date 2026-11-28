@@ -263,6 +263,15 @@ export function generateHeuristicPlan(
   };
 }
 
+/** Models sometimes return confidence as a percentage. Clamp it to 0-1 before validation. */
+function normalizeDraft(o: unknown): unknown {
+  if (o && typeof o === 'object' && 'confidence' in o) {
+    const c = (o as { confidence?: unknown }).confidence;
+    if (typeof c === 'number' && c > 1) (o as { confidence: number }).confidence = Math.min(1, c / 100);
+  }
+  return o;
+}
+
 /**
  * Orchestrator class running the Planner -> Critic verification loop.
  */
@@ -318,7 +327,7 @@ export class RoutineOrchestrator {
     const protocolIds = PROTOCOL_CORPUS.map((c) => c.id);
     const system = `You are the VayuPulse Clean-Air Planner. Write a protective 24-hour routine
 for one household. Return ONLY minified JSON, no markdown fences, matching exactly:
-{"riskSummary":string,"hourlyRoutine":[{"hour":0,"timeLabel":string,"exposureRisk":"LOW|MODERATE|HIGH|SEVERE","activityRecommendation":string,"ventilationStatus":"SEALED|ACTIVE_PURIFICATION|FILTERED_VENTILATION|OPEN_VENTILATION","maskingRequired":boolean}],"physiologicalImpact":string,"cleanRouteAdvice":string,"iaqActionPlan":string,"citations":string[],"confidence":0,"confidenceRationale":string}
+{"riskSummary":string,"hourlyRoutine":[{"hour":0,"timeLabel":string,"exposureRisk":"LOW|MODERATE|HIGH|SEVERE","activityRecommendation":string,"ventilationStatus":"SEALED|ACTIVE_PURIFICATION|FILTERED_VENTILATION|OPEN_VENTILATION","maskingRequired":boolean}],"physiologicalImpact":string,"cleanRouteAdvice":string,"iaqActionPlan":string,"citations":string[],"confidence":0.95,"confidenceRationale":string}
 
 RULES:
 - 4 to 8 hourlyRoutine entries, chronological, hour 0-23.
@@ -326,6 +335,7 @@ RULES:
 - citations must be a subset of: ${protocolIds.join(', ')}
 - NEWBORN_INFANT: maskingRequired MUST be false in every entry (suffocation risk <2y).
 - ASTHMATIC_CHILD and ELDERLY_CARDIAC: maskingRequired true on every SEVERE entry.
+- confidence is a decimal from 0 to 1, e.g. 0.95 not 95.
 - Name the household's real locality, not a sector label, when HOUSEHOLD.locality exists.
 - 90 words max per activityRecommendation.`;
 
@@ -348,7 +358,7 @@ RULES:
     const first = await callLlm(system, userPayload, 'planner');
     if (first) {
       usedProvider = first.provider; usedModel = first.model;
-      const parsed = AgentPlanDraftSchema.safeParse(safeJsonParse(first.text));
+      const parsed = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(first.text)));
       if (parsed.success) {
         draft = parsed.data;
       } else {
@@ -359,7 +369,7 @@ RULES:
           'planner'
         );
         if (repair) {
-          const retried = AgentPlanDraftSchema.safeParse(safeJsonParse(repair.text));
+          const retried = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(repair.text)));
           if (retried.success) draft = retried.data;
         }
         trace.push({ role: 'planner', action: 'repair_after_schema_error', content: parsed.error.message.slice(0, 400) });
@@ -411,7 +421,7 @@ Check: clinical invariants, citation validity, and that no number appears that i
         'planner'
       );
       if (revision) {
-        const revised = AgentPlanDraftSchema.safeParse(safeJsonParse(revision.text));
+        const revised = AgentPlanDraftSchema.safeParse(normalizeDraft(safeJsonParse(revision.text)));
         if (revised.success) { draft = revised.data; criticVerdict = 'REVISED_AND_PASSED'; }
       }
     } else {
