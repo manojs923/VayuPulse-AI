@@ -1,12 +1,13 @@
 # VayuPulse AI 🌬️
 **Atmospheric Intelligence, ML Smog Forecasting & Clean-Air Agent Platform**
 
+Live Application: [https://vayupulseai.netlify.app](https://vayupulseai.netlify.app)
+
 [![TypeScript Strict](https://img.shields.io/badge/TypeScript-5.7%20Strict-blue.svg)](https://www.typescriptlang.org/)
 [![React 19](https://img.shields.io/badge/React-19.0-61dafb.svg)](https://react.dev/)
 [![Express 5](https://img.shields.io/badge/Express-5.0-000000.svg)](https://expressjs.com/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-v4.0-38bdf8.svg)](https://tailwindcss.com/)
-[![Tests](https://img.shields.io/badge/Tests-135%2F135%20Passing-emerald.svg)](https://vitest.dev/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ---
 
@@ -202,20 +203,16 @@ Open **`http://localhost:5173`** in your browser. The Express gateway operates c
 
 ## 🌐 9. Production Deployment Guidelines
 
-### Option A: 1-Click Netlify Deployment (Frontend + Edge CDN)
-VayuPulse AI is pre-configured for Netlify with [`netlify.toml`](netlify.toml) and [`public/_redirects`](public/_redirects):
+### Option A: Netlify Deployment with Serverless Functions
+VayuPulse AI is pre-configured for Netlify with [`netlify.toml`](netlify.toml):
+- **Live URL**: [https://vayupulseai.netlify.app](https://vayupulseai.netlify.app)
+- **Functions Directory**: `netlify/functions` (`plan.ts`, `chat.ts`, `telemetry.ts`)
+- **API Rewrite**: `/api/*` rewrites to `/.netlify/functions/:splat`
+- **Security Headers**: Strict CSP, HSTS, frame-ancestors 'none', X-Content-Type-Options: nosniff
 
-1. Log in to [Netlify](https://app.netlify.com/) and click **"Add new site"** $\rightarrow$ **"Import an existing project"**.
-2. Connect your GitHub account and select **`VayuPulse-AI`**.
-3. Netlify will auto-detect settings from `netlify.toml`:
-   - **Build command**: `npm run build`
-   - **Publish directory**: `dist`
-4. Click **"Deploy VayuPulse-AI"**.
-5. Your live application will be instantly accessible at `https://<your-site-name>.netlify.app`.
+All deterministic engines (EPA sub-index, 24h ML smog forecaster, Corsi-Rosenthal IAQ sizing, Dijkstra lowest-dose transit router, 8-language i18n, impact ledger, and clean-air copilot) operate client-side in the browser, providing seamless offline capability.
 
-*All deterministic engines (EPA sub-index, 24h ML smog forecaster, Corsi-Rosenthal IAQ sizing, Dijkstra lowest-dose transit router, 8-language i18n, and Clean-Air Copilot) operate client-side in the browser.*
-
-### Option B: Zero-Trust Backend Gateway (Node.js / Cloud Run / Container)
+### Option B: Zero-Trust Backend Gateway (Node.js / Express 5)
 Deploy `server/server.ts` using Node.js or a container runtime:
 ```bash
 # Build the TypeScript frontend bundle
@@ -228,7 +225,7 @@ SERVE_STATIC=true npx tsx server/server.ts
 Set the following environment variables in your deployment host:
 ```env
 PORT=3001
-ALLOWED_ORIGINS=https://your-frontend-domain.com
+ALLOWED_ORIGINS=https://vayupulseai.netlify.app
 SERVE_STATIC=true
 AI_PRIMARY_PROVIDER=openai
 OPENAI_API_KEY=your_key
@@ -240,7 +237,15 @@ TELEMETRY_LON=77.2090
 
 ---
 
-## 📐 10. Assumptions & Boundary Conditions
+## ⚠️ 10. Known Limits
+
+1. **Camera Haze Estimation**: Optical haze estimation runs client-side and requires camera permissions. It serves as an exploratory proxy for atmospheric visibility and does not replace certified beta-attenuation particulate monitors (BAM-1020).
+2. **Global Telemetry Feeds**: Real-time ambient readings leverage the public Open-Meteo Air Quality (Copernicus CAMS) API and BigDataCloud reverse geocoding. In offline environments or upon rate limiting, VayuPulse automatically falls back to physical atmospheric boundary-layer simulation.
+3. **Model Availability & Fallback**: AI reasoning relies on OpenAI and Google Gemini APIs with multi-turn JSON schema validation. When credentials are absent or network is disconnected, the system engages deterministic clinical heuristic engines without service interruption.
+
+---
+
+## 📐 11. Assumptions & Boundary Conditions
 
 To maintain physical fidelity and responsible clinical boundaries, VayuPulse AI operates under the following explicit assumptions:
 
@@ -262,5 +267,5 @@ To maintain physical fidelity and responsible clinical boundaries, VayuPulse AI 
 
 ---
 
-## 📄 11. License
-This project is open-source and licensed under the [MIT License](LICENSE).
+## 📄 12. License
+This project is open-source and licensed under the MIT License.
