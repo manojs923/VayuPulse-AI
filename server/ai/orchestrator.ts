@@ -297,8 +297,9 @@ export class RoutineOrchestrator {
     // Step 2: Execute deterministic tools for factual grounding — parallel with 2 s hard cap.
     // The OpenMeteo CAMS fetch can take 2-5 s on cold start; running sequentially would blow
     // the serverless budget before the LLM call even starts.
-    const toolTimeout = <T>(p: Promise<T>): Promise<T | null> =>
-      Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+    function toolTimeout<T>(p: Promise<T>): Promise<T | null> {
+      return Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+    }
 
     const [telemetryResult, protocolResult] = await Promise.allSettled([
       toolTimeout(executeAgentTool('get_zone_telemetry', { zoneId: req.zoneId })),
