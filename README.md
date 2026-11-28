@@ -7,7 +7,7 @@ Live Application: [https://vayupulseai.netlify.app](https://vayupulseai.netlify.
 [![React 19](https://img.shields.io/badge/React-19.0-61dafb.svg)](https://react.dev/)
 [![Express 5](https://img.shields.io/badge/Express-5.0-000000.svg)](https://expressjs.com/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-v4.0-38bdf8.svg)](https://tailwindcss.com/)
-[![Tests](https://img.shields.io/badge/Tests-141%2F141%20Passing-emerald.svg)](https://vitest.dev/)
+[![Tests](https://img.shields.io/badge/Tests-143%2F143%20Passing-emerald.svg)](https://vitest.dev/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ---

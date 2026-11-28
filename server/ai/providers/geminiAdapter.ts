@@ -68,15 +68,21 @@ export async function callGemini(
     const { GoogleGenAI } = await import('@google/genai');
     const ai = new GoogleGenAI({ apiKey });
     
-    // Construct request according to Gemini 3.5 specifications
+    // Construct request according to Gemini 3.5 specifications with 8.5s network timeout guard
     // DO NOT pass temperature, top_p, or top_k
-    const response = await ai.models.generateContent({
+    const callPromise = ai.models.generateContent({
       model: config.model,
       contents: prompt,
       config: {
         systemInstruction: config.systemInstruction,
       },
     });
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Gemini API connection timeout (8500ms)')), 8500)
+    );
+
+    const response = await Promise.race([callPromise, timeoutPromise]);
 
     return {
       text: response.text || '',

@@ -10,7 +10,7 @@ import {
 import { computeImpact, ImpactResult } from '../../lib/impactLedger';
 import { HouseholdProfile, getTotalOccupants } from '../../lib/household';
 
-interface ImpactLedgerProps {
+export interface ImpactLedgerProps {
   outdoorPm25: number;
   householdProfile: HouseholdProfile;
 }

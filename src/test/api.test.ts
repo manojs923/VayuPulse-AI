@@ -26,7 +26,7 @@ describe('Express 5 Gateway Security & Endpoint Tests', () => {
     expect(res.body.sectors.CBD).toBeDefined();
     expect(res.body.sectors.CBD.zoneId).toBe('CBD');
     expect(res.body.sectors.CBD.pm25).toBeGreaterThan(0);
-  });
+  }, 15000);
 
   it('rejects payloads exceeding the 15 KB body cap with 413 Payload Too Large', async () => {
     // Generate oversized JSON payload (> 16 KB)
@@ -58,7 +58,7 @@ describe('Express 5 Gateway Security & Endpoint Tests', () => {
     expect(res2.status).toBe(200);
     expect(res2.headers['x-cache']).toBe('HIT');
     expect(hitDuration).toBeLessThan(50); // Well under 50ms in test environment
-  });
+  }, 15000);
 
   it('handles /api/ai/forecast and caches results by normalized hash', async () => {
     const res1 = await request(app)
@@ -112,7 +112,7 @@ describe('Express 5 Gateway Security & Endpoint Tests', () => {
     const bodyString = JSON.stringify(res.body);
     expect(bodyString).not.toMatch(/AIza[0-9A-Za-z-_]{35}/); // Gemini key regex
     expect(bodyString).not.toMatch(/sk-[a-zA-Z0-9]{32,}/); // OpenAI key regex
-  });
+  }, 15000);
 
   it('returns CWE-209-safe error shape { error: "Internal Server Error" } on unexpected errors', async () => {
     const errApp = express();

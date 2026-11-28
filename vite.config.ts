@@ -27,5 +27,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/test/**/*.{test,spec}.{ts,tsx}'],
+    testTimeout: 15000,
+    env: { TELEMETRY_SOURCE: 'simulated', OPENAI_API_KEY: '', GEMINI_API_KEY: '' },
   },
 });

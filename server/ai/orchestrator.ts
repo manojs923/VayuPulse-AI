@@ -82,6 +82,8 @@ export const AgentPlanResponseSchema = z.object({
   }),
 });
 
+export const AgentPlanDraftSchema = AgentPlanResponseSchema.omit({ modelTelemetry: true });
+export type AgentPlanDraft = z.infer<typeof AgentPlanDraftSchema>;
 export type AgentPlanResponse = z.infer<typeof AgentPlanResponseSchema>;
 
 /**
@@ -339,14 +341,14 @@ RULES:
 
     trace.push({ role: 'planner', action: 'draft_routine', content: `Planner drafting for ${req.persona}.` });
 
-    let draft: AgentPlanResponse | null = null;
+    let draft: AgentPlanDraft | null = null;
     let usedProvider = 'deterministic-heuristic';
     let usedModel = 'heuristic-rules-engine-v1';
 
     const first = await callLlm(system, userPayload, 'planner');
     if (first) {
       usedProvider = first.provider; usedModel = first.model;
-      const parsed = AgentPlanResponseSchema.safeParse(safeJsonParse(first.text));
+      const parsed = AgentPlanDraftSchema.safeParse(safeJsonParse(first.text));
       if (parsed.success) {
         draft = parsed.data;
       } else {
@@ -357,7 +359,7 @@ RULES:
           'planner'
         );
         if (repair) {
-          const retried = AgentPlanResponseSchema.safeParse(safeJsonParse(repair.text));
+          const retried = AgentPlanDraftSchema.safeParse(safeJsonParse(repair.text));
           if (retried.success) draft = retried.data;
         }
         trace.push({ role: 'planner', action: 'repair_after_schema_error', content: parsed.error.message.slice(0, 400) });
@@ -409,7 +411,7 @@ Check: clinical invariants, citation validity, and that no number appears that i
         'planner'
       );
       if (revision) {
-        const revised = AgentPlanResponseSchema.safeParse(safeJsonParse(revision.text));
+        const revised = AgentPlanDraftSchema.safeParse(safeJsonParse(revision.text));
         if (revised.success) { draft = revised.data; criticVerdict = 'REVISED_AND_PASSED'; }
       }
     } else {

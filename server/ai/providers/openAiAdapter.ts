@@ -27,7 +27,7 @@ export async function callOpenAi(
 
   try {
     const { default: OpenAI } = await import('openai');
-    const client = new OpenAI({ apiKey });
+    const client = new OpenAI({ apiKey, timeout: 8500 });
 
     const completion = await client.chat.completions.create({
       model,

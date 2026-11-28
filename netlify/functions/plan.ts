@@ -1,4 +1,5 @@
-import { defaultOrchestrator, PlanRequest } from '../../server/ai/orchestrator';
+import { defaultOrchestrator } from '../../server/ai/orchestrator';
+import type { PlanRequest } from '../../server/ai/orchestrator';
 import { CORS, json, readBody } from './_lib';
 
 export default async (req: Request) => {

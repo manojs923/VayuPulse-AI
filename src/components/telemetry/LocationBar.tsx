@@ -49,7 +49,7 @@ export const LocationBar: React.FC<LocationBarProps> = ({
         o3: aqi.o3,
         time: aqi.time,
         isSimulated: false,
-        sourceLabel: 'Open-Meteo CAMS (live)',
+        sourceLabel: 'Open-Meteo CAMS (Centre live; 4 sectors derived)',
       };
 
       onReadingChange(reading);
@@ -120,10 +120,13 @@ export const LocationBar: React.FC<LocationBarProps> = ({
           <p className="text-xs text-slate-400 mt-0.5">
             {currentReading ? (
               <span>
-                Live: <strong className="text-slate-200">{currentReading.locality}</strong> — PM2.5{' '}
+                Live anchor: <strong className="text-slate-200">{currentReading.locality}</strong> — PM2.5{' '}
                 <strong className="text-cyan-300">{currentReading.pm25} µg/m³</strong>{' '}
                 <span className="text-slate-500">
                   ({new Date(currentReading.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+                </span>
+                <span className="text-slate-400 block text-[11px] mt-0.5">
+                  Centre sector measured live; 4 surrounding sectors derived via boundary-layer emission multipliers (Industrial 1.35x, Transit 1.15x, Residential 0.9x, Park 0.7x).
                 </span>
               </span>
             ) : (
