@@ -3,7 +3,9 @@ import { callGemini } from './geminiAdapter';
 
 export interface LlmResult { text: string; provider: string; model: string }
 
-/** Tries the configured primary provider, then the other, then returns null. */
+/** Tries the configured primary provider, then the other, then returns null.
+ *  Total budget: 6000ms. If the first provider consumes > 4000ms (and fails),
+ *  we skip the second rather than risk a Netlify 10s timeout. */
 export async function callLlm(
   system: string,
   user: string,
@@ -15,12 +17,14 @@ export async function callLlm(
   ).toLowerCase();
   const order = primary === 'gemini' ? ['gemini', 'openai'] : ['openai', 'gemini'];
 
-  const startTime = Date.now();
-  for (const p of order) {
-    // If more than 3500ms have already elapsed on previous provider, don't cascade and exceed serverless budget
-    if (Date.now() - startTime > 3500) {
+  let firstProviderElapsedMs = 0;
+  for (let i = 0; i < order.length; i++) {
+    const p = order[i];
+    // Before cascading to the second provider, check if we're still within budget
+    if (i > 0 && firstProviderElapsedMs > 4000) {
       break;
     }
+    const t0 = Date.now();
     if (p === 'openai') {
       const r = await callOpenAi(system, user, role);
       if (r?.text) return { text: r.text, provider: r.provider, model: r.model };
@@ -28,6 +32,7 @@ export async function callLlm(
       const r = await callGemini(`${system}\n\n---\n\n${user}`, role === 'fast' ? 'triage' : 'planner');
       if (r?.text) return { text: r.text, provider: r.provider, model: r.model };
     }
+    if (i === 0) firstProviderElapsedMs = Date.now() - t0;
   }
   return null;
 }

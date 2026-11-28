@@ -5,22 +5,26 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  node_version = "20"
 
-# Explicit function rewrites (avoids broken :splat rewrites)
+# Explicit function rewrites – force=true prevents the SPA catch-all absorbing /api/* requests.
 [[redirects]]
   from = "/api/ai/plan"
   to = "/.netlify/functions/plan"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/ai/chat"
   to = "/.netlify/functions/chat"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/api/ai/telemetry"
   to = "/.netlify/functions/telemetry"
   status = 200
+  force = true
 
 [[redirects]]
   from = "/*"

@@ -1,1 +1,1 @@
-export { default, config } from '../chat';
+export { default, handler, config } from '../chat';

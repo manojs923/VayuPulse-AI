@@ -1,1 +1,1 @@
-export { default, config } from '../telemetry';
+export { default, handler, config } from '../telemetry';

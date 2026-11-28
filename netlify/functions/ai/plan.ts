@@ -1,1 +1,1 @@
-export { default, config } from '../plan';
+export { default, handler, config } from '../plan';

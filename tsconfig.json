@@ -42,6 +42,7 @@
   "include": [
     "src",
     "server",
+    "netlify",
     "vite.config.ts"
   ]
 }
